@@ -2,10 +2,70 @@ import { QueryIntent } from "./types";
 
 const MINIMAX_API_URL = `https://api.minimax.chat/v1/text/chatcompletion_pro?GroupId=${process.env.MINIMAX_GROUP_ID || "123456789"}`;
 
+// 本地规则解析器
+function parseQueryLocally(userQuery: string, availablePlatforms: string[]): QueryIntent {
+  const query = userQuery.trim();
+
+  // 版本号正则 (V1.00.00 或 1.00.00)
+  const versionMatch = query.match(/V?(\d+\.\d+\.\d+)/i);
+  const version = versionMatch ? `V${versionMatch[1]}` : null;
+
+  // 检查平台名 (X1, X2, X3 等)
+  const platformMatch = query.match(/X\d/i);
+  const mentionedPlatform = platformMatch ? platformMatch[0].toUpperCase() : null;
+
+  // 检查跨平台查询 (X1 到 X2, X1 -> X2, 对比 X1 X2)
+  const crossPlatformMatch = query.match(/X(\d)\s*(?:到|->|→|对比)\s*X(\d)/i);
+  if (crossPlatformMatch) {
+    return {
+      mode: "cross_platform",
+      targetPlatforms: [`X${crossPlatformMatch[1]}`, `X${crossPlatformMatch[2]}`],
+    };
+  }
+
+  // 多个平台提及 (X1 X2 X3)
+  const allPlatforms = query.match(/X\d/gi) || [];
+  const uniquePlatforms = [...new Set(allPlatforms.map(p => p.toUpperCase()))];
+  if (uniquePlatforms.length >= 2) {
+    return {
+      mode: "cross_platform",
+      targetPlatforms: uniquePlatforms,
+    };
+  }
+
+  // 特性查询 (搜索功能, 登录, 微信)
+  const featureKeywords = query.replace(/V?[\d.]+/g, '').replace(/X\d/gi, '').trim();
+  if (featureKeywords.length > 0 && !version) {
+    return {
+      mode: "feature_to_versions",
+      keyword: featureKeywords,
+    };
+  }
+
+  // 版本查特性
+  if (version) {
+    return {
+      mode: "version_to_features",
+      version,
+      platform: mentionedPlatform || undefined,
+    };
+  }
+
+  return { mode: "unknown" };
+}
+
 export async function parseQueryWithAI(
   userQuery: string,
   availablePlatforms: string[]
 ): Promise<QueryIntent> {
+  // 先尝试本地解析
+  const localIntent = parseQueryLocally(userQuery, availablePlatforms);
+  if (localIntent.mode !== "unknown") {
+    console.log("Local parsed intent:", localIntent);
+    return localIntent;
+  }
+
+  // 本地无法解析，尝试 AI
   const platformsStr = availablePlatforms.join(", ");
 
   const prompt = `你是一个版本管理查询助手。需要从用户的自然语言中提取查询意图。
@@ -56,7 +116,9 @@ export async function parseQueryWithAI(
     }
 
     const data = await response.json();
+    console.log("AI raw response:", JSON.stringify(data));
     const content = data.choices?.[0]?.message?.content || "{}";
+    console.log("AI content:", content);
 
     // 解析 JSON 响应
     let intent: QueryIntent;
