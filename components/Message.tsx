@@ -47,8 +47,8 @@ export function Message({ role, content, records }: MessageProps) {
               </tr>
             </thead>
             <tbody>
-              {records.map((r, i) => (
-                <tr key={i} style={{ borderBottom: "1px solid #eee" }}>
+              {records.map((r, idx) => (
+                <tr key={idx} style={{ borderBottom: "1px solid #eee" }}>
                   <td style={{ padding: "0.5rem" }}>{r.platform}</td>
                   <td style={{ padding: "0.5rem" }}>{r.version}</td>
                   <td style={{ padding: "0.5rem" }}>{r.module}</td>

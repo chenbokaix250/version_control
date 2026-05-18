@@ -6,6 +6,7 @@ import { DirectorySelector } from "./DirectorySelector";
 import { VersionRecord } from "@/lib/types";
 
 interface MessageData {
+  id: number;
   role: "user" | "assistant";
   content: string;
   records?: VersionRecord[];
@@ -20,14 +21,14 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
   const [messages, setMessages] = useState<MessageData[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [chatKey, setChatKey] = useState(0);
 
   const handleSend = async () => {
     if (!input.trim() || !directory) return;
 
     const userMessage = input;
     setInput("");
-    setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+    setMessages((prev) => [...prev, { id: Date.now(), role: "user", content: userMessage }]);
     setLoading(true);
 
     try {
@@ -39,18 +40,31 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
 
       const data = await response.json();
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: data.message || "查询完成",
-          records: data.result || [],
-        },
-      ]);
+      if (data.success) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now(),
+            role: "assistant",
+            content: data.message || "查询完成",
+            records: data.result || [],
+          },
+        ]);
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now(),
+            role: "assistant",
+            content: data.message || "查询失败，请重试",
+          },
+        ]);
+      }
     } catch (error) {
+      console.error("Query failed:", error);
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: "查询失败，请重试" },
+        { id: Date.now(), role: "assistant", content: "查询失败，请重试" },
       ]);
     } finally {
       setLoading(false);
@@ -58,7 +72,7 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
   };
 
   const handleRefresh = () => {
-    setRefreshKey((k) => k + 1);
+    setChatKey((k) => k + 1);
     setMessages([]);
   };
 
@@ -82,7 +96,7 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
       />
 
       <div
-        key={refreshKey}
+        key={chatKey}
         style={{
           flex: 1,
           overflowY: "auto",
@@ -98,8 +112,8 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
             <br />- X1 到 X2
           </div>
         )}
-        {messages.map((msg, i) => (
-          <Message key={i} role={msg.role} content={msg.content} records={msg.records} />
+        {messages.map((msg) => (
+          <Message key={msg.id} role={msg.role} content={msg.content} records={msg.records} />
         ))}
         {loading && (
           <div style={{ color: "#666", fontStyle: "italic" }}>思考中...</div>
