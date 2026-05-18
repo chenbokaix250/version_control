@@ -1,6 +1,6 @@
 import { QueryIntent, VersionRecord } from "./types";
 
-const MINIMAX_API_URL = "https://api.minimax.chat/v1/text/chatcompletion_pro";
+const MINIMAX_API_URL = "https://api.minimaxi.com/v1/chat/completions";
 
 // 将 CSV 记录转换为 Markdown 表格
 export function recordsToMarkdown(records: VersionRecord[]): string {
@@ -151,25 +151,14 @@ ${userQuery}
         "Authorization": `Bearer ${process.env.MINIMAX_API_KEY}`,
       },
       body: JSON.stringify({
-        model: "MiniMax-Text-01",
+        model: "MiniMax-M2.7",
         messages: [
           {
             role: "user",
             content: prompt,
-            sender_name: "user",
-            sender_type: "USER"
           }
         ],
         temperature: 0.7,
-        bot_setting: [{
-          bot_name: "assistant",
-          content: "你是一个专业的版本管理助手，擅长分析和回答关于版本记录的问题。"
-        }],
-        reply_constraints: {
-          streamer: false,
-          sender_type: "BOT",
-          sender_name: "assistant"
-        }
       }),
     });
 
