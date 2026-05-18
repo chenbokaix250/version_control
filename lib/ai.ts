@@ -1,6 +1,6 @@
 import { QueryIntent } from "./types";
 
-const MINIMAX_API_URL = "https://api.minimax.chat/v1/text/chatcompletion_pro?GroupId=123456789";
+const MINIMAX_API_URL = `https://api.minimax.chat/v1/text/chatcompletion_pro?GroupId=${process.env.MINIMAX_GROUP_ID || "123456789"}`;
 
 export async function parseQueryWithAI(
   userQuery: string,
@@ -49,11 +49,23 @@ export async function parseQueryWithAI(
       }),
     });
 
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
+      console.error(`AI API error: ${response.status} ${response.statusText}`, errorText);
+      return { mode: "unknown" };
+    }
+
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content || "{}";
 
     // 解析 JSON 响应
-    const intent = JSON.parse(content) as QueryIntent;
+    let intent: QueryIntent;
+    try {
+      intent = JSON.parse(content) as QueryIntent;
+    } catch {
+      console.error("Failed to parse AI response as JSON:", content);
+      return { mode: "unknown" };
+    }
     return intent;
   } catch (error) {
     console.error("AI parse error:", error);

@@ -18,14 +18,14 @@ export async function POST(request: NextRequest) {
     const records = loadAllCSVs(directory);
 
     if (records.length === 0) {
-      return NextResponse.json({
-        success: false,
-        message: "未找到 CSV 文件或目录为空",
-      });
+      return NextResponse.json(
+        { success: false, message: "未找到 CSV 文件或目录为空" },
+        { status: 404 }
+      );
     }
 
     // 提取可用平台列表
-    const platforms = [...new Set(records.map((r) => r.platform))];
+    const platforms = Array.from(new Set(records.map((r) => r.platform)));
 
     // AI 解析意图
     const intent = await parseQueryWithAI(query, platforms);
