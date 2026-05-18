@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadAllCSVs } from "@/lib/csv";
-import { parseQueryWithAI } from "@/lib/ai";
+import { parseQueryWithAI, parseQueryLocally, recordsToMarkdown } from "@/lib/ai";
 import { executeQuery } from "@/lib/query";
 
 export async function POST(request: NextRequest) {
@@ -27,11 +27,20 @@ export async function POST(request: NextRequest) {
     // 提取可用平台列表
     const platforms = Array.from(new Set(records.map((r) => r.platform)));
 
+    // 转换为 Markdown 供 AI 理解
+    const markdownData = recordsToMarkdown(records);
+
     // AI 解析意图
-    const intent = await parseQueryWithAI(query, platforms);
+    const intent = await parseQueryWithAI(query, platforms, markdownData);
+
+    // 如果 AI 返回 unknown，使用本地规则作为最后回退
+    let finalIntent = intent;
+    if (intent.mode === "unknown") {
+      finalIntent = parseQueryLocally(query, platforms);
+    }
 
     // 执行查询
-    const response = executeQuery(records, intent);
+    const response = executeQuery(records, finalIntent);
 
     return NextResponse.json(response);
   } catch (error) {
