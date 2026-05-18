@@ -1,8 +1,14 @@
+"use client";
+
+import { useState } from "react";
+import { ChatInterface } from "@/components/ChatInterface";
+
 export default function Home() {
+  const [directory, setDirectory] = useState("");
+
   return (
-    <main style={{ padding: "2rem", maxWidth: "800px", margin: "0 auto" }}>
-      <h1>版本管理 Chat</h1>
-      <p>加载中...</p>
+    <main style={{ height: "100vh", background: "#f5f5f5" }}>
+      <ChatInterface directory={directory} onDirectoryChange={setDirectory} />
     </main>
   );
 }
