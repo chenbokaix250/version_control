@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Message } from "./Message";
 import { DirectorySelector } from "./DirectorySelector";
+import { MarkdownPreview } from "./MarkdownPreview";
 import { VersionRecord } from "@/lib/types";
 
 interface LoadedData {
@@ -36,6 +37,7 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
   const [loadedData, setLoadedData] = useState<LoadedData | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [chatKey, setChatKey] = useState(0);
+  const [showMarkdown, setShowMarkdown] = useState(false);
 
   // 加载目录数据
   useEffect(() => {
@@ -147,7 +149,26 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
           <strong>已加载 {loadedData.summary.totalRecords} 条记录</strong>
           {" | "} 平台: {loadedData.summary.platforms.join(", ")}
           {" | "} 负责人: {loadedData.summary.owners.join(", ")}
+          <button
+            onClick={() => setShowMarkdown(!showMarkdown)}
+            style={{
+              marginLeft: "1rem",
+              padding: "0.25rem 0.5rem",
+              fontSize: "0.75rem",
+              background: "#fff",
+              border: "1px solid #c8e6c9",
+              borderRadius: "4px",
+              cursor: "pointer",
+            }}
+          >
+            {showMarkdown ? "隐藏" : "显示"} Markdown
+          </button>
         </div>
+      )}
+
+      {/* Markdown 预览 */}
+      {loadedData && showMarkdown && (
+        <MarkdownPreview markdown={loadedData.markdown} onClose={() => setShowMarkdown(false)} />
       )}
 
       <div
