@@ -31,7 +31,11 @@ export function recordsToMarkdown(records: VersionRecord[]): string {
 }
 
 // 本地规则解析器
-export function parseQueryLocally(userQuery: string, availablePlatforms: string[]): QueryIntent {
+export function parseQueryLocally(
+  userQuery: string,
+  availablePlatforms: string[],
+  availableOwners: string[]
+): QueryIntent {
   const query = userQuery.trim();
 
   // 版本号正则 (V1.00.00 或 1.00.00)
@@ -41,6 +45,11 @@ export function parseQueryLocally(userQuery: string, availablePlatforms: string[
   // 检查平台名 (X1, X2, X3 等)
   const platformMatch = query.match(/X\d/i);
   const mentionedPlatform = platformMatch ? platformMatch[0].toUpperCase() : null;
+
+  // 检查负责人
+  const ownerMatch = availableOwners.find(owner =>
+    query.includes(owner) || query.includes(owner.replace(/^".*"$/, ''))
+  );
 
   // 检查跨平台查询 (X1 到 X2, X1 -> X2, 对比 X1 X2)
   const crossPlatformMatch = query.match(/X(\d)\s*(?:到|->|→|对比)\s*X(\d)/i);
@@ -58,6 +67,15 @@ export function parseQueryLocally(userQuery: string, availablePlatforms: string[
     return {
       mode: "cross_platform",
       targetPlatforms: uniquePlatforms,
+    };
+  }
+
+  // 负责人查询
+  if (ownerMatch) {
+    return {
+      mode: "owner_to_features",
+      owner: ownerMatch,
+      platform: mentionedPlatform || undefined,
     };
   }
 
@@ -113,40 +131,45 @@ export function parseQueryLocally(userQuery: string, availablePlatforms: string[
   return { mode: "unknown" };
 }
 
-// AI 增强解析 - 传入 Markdown 格式的数据供 AI 参考
+// AI 增强解析 - 传入完整上下文供 AI 参考
 export async function parseQueryWithAI(
   userQuery: string,
   availablePlatforms: string[],
-  markdownData?: string
+  availableOwners: string[],
+  availableVersions: string[],
+  markdownData: string
 ): Promise<QueryIntent> {
-  const platformsStr = availablePlatforms.join(", ");
+  const prompt = `你是一个版本管理查询助手。基于以下数据回答用户的查询。
 
-  // 构建带有数据上下文的 prompt
-  const dataContext = markdownData
-    ? `\n\n## 当前数据（Markdown 表格格式）：\n${markdownData}\n\n请基于以上数据回答用户的查询。`
-    : "";
+## 可用信息
+平台：${availablePlatforms.join(", ")}
+负责人：${availableOwners.join(", ")}
+版本：${availableVersions.slice(0, 10).join(", ")}${availableVersions.length > 10 ? "..." : ""}
 
-  const prompt = `你是一个版本管理查询助手。需要从用户的自然语言中提取查询意图。
+## 数据格式
+${markdownData}
 
-用户可能的提问方式：
-1. 版本查特性："V1.00.00 合入了什么"、"查看 X1 的 V1.01.00"、"X2 有哪些版本"
-2. 特性查版本："登录功能在哪些版本"、"搜索功能合入情况"、"哪些版本有登录模块"
-3. 跨平台查询："X1 哪些特性要合到 X2"、"对比 X1 和 X3"、"X2 和 X3 都有什么特性"
+## 用户查询
+${userQuery}
 
-可用的平台：${platformsStr}${dataContext}
+## 任务
+分析用户查询，判断意图并提取参数：
+1. 版本查特性：问某个版本合入了什么特性（如"V1.00.00合入了什么"）
+2. 特性查版本：问某个特性在哪些版本出现（如"登录功能在哪些版本"）
+3. 负责人查特性：问某个负责人做了什么（如"张三做了什么"、"李四合入了什么"）
+4. 跨平台查询：对比多个平台（如"X1到X2"、"对比X1和X3"）
 
-请分析用户输入并返回 JSON 格式的查询意图：
+返回 JSON 格式：
 {
-  "mode": "version_to_features" | "feature_to_versions" | "cross_platform" | "unknown",
-  "platform": "X1",
-  "version": "V1.00.00",
-  "keyword": "登录",
-  "targetPlatforms": ["X1", "X2"]
+  "mode": "version_to_features" | "feature_to_versions" | "owner_to_features" | "cross_platform" | "unknown",
+  "platform": "X1",  // 可选
+  "version": "V1.00.00",  // 可选
+  "keyword": "登录",  // 特性关键词，可选
+  "owner": "张三",  // 负责人，可选
+  "targetPlatforms": ["X1", "X2"]  // 跨平台查询时必填
 }
 
-用户的输入是：${userQuery}
-
-请只返回 JSON，不要有其他内容。`;
+只返回 JSON，不要其他内容。`;
 
   try {
     const response = await fetch(MINIMAX_API_URL, {
@@ -157,26 +180,19 @@ export async function parseQueryWithAI(
       },
       body: JSON.stringify({
         model: "MiniMax-Text-01",
-        messages: [
-          {
-            role: "user",
-            content: prompt,
-          },
-        ],
+        messages: [{ role: "user", content: prompt }],
         temperature: 0.3,
       }),
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => "");
-      console.error(`AI API error: ${response.status} ${response.statusText}`, errorText);
+      console.error(`AI API error: ${response.status} ${response.statusText}`);
       return { mode: "unknown" };
     }
 
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content || "{}";
 
-    // 解析 JSON 响应
     let intent: QueryIntent;
     try {
       intent = JSON.parse(content) as QueryIntent;

@@ -10,6 +10,7 @@ export interface VersionRecord {
 export type QueryMode =
   | "version_to_features"  // 版本查特性
   | "feature_to_versions"  // 特性查版本
+  | "owner_to_features"     // 负责人查特性
   | "cross_platform"       // 跨平台查询
   | "unknown";             // 无法解析
 
@@ -18,6 +19,7 @@ export interface QueryIntent {
   platform?: string;
   version?: string;
   keyword?: string;
+  owner?: string;           // 新增：负责人
   targetPlatforms?: string[];
 }
 

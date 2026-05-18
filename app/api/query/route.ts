@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadAllCSVs } from "@/lib/csv";
-import { parseQueryWithAI, parseQueryLocally, recordsToMarkdown } from "@/lib/ai";
-import { executeQuery } from "@/lib/query";
+import { recordsToMarkdown, parseQueryWithAI, parseQueryLocally } from "@/lib/ai";
+import { executeQuery, formatResult } from "@/lib/answer";
 
 export async function POST(request: NextRequest) {
   try {
-    const { query, directory } = await request.json();
+    const { query, directory, markdown, platforms, owners, versions } = await request.json();
 
     if (!query || !directory) {
       return NextResponse.json(
@@ -14,8 +14,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 加载 CSV 数据
-    const records = loadAllCSVs(directory);
+    // 获取数据：优先使用已传递的 markdown，否则重新加载
+    let records = loadAllCSVs(directory);
+    let dataMarkdown = markdown;
+
+    if (!dataMarkdown || records.length === 0) {
+      records = loadAllCSVs(directory);
+      dataMarkdown = recordsToMarkdown(records);
+    }
 
     if (records.length === 0) {
       return NextResponse.json(
@@ -24,23 +30,35 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 提取可用平台列表
-    const platforms = Array.from(new Set(records.map((r) => r.platform)));
+    // 如果没有传入元数据，从数据中提取
+    const availablePlatforms = platforms || Array.from(new Set(records.map((r) => r.platform)));
+    const availableOwners = owners || Array.from(new Set(records.map((r) => r.owner)));
+    const availableVersions = versions || Array.from(new Set(records.map((r) => r.version)));
 
-    // 转换为 Markdown 供 AI 理解
-    const markdownData = recordsToMarkdown(records);
+    // AI 解析意图（传入完整上下文）
+    const intent = await parseQueryWithAI(
+      query,
+      availablePlatforms,
+      availableOwners,
+      availableVersions,
+      dataMarkdown
+    );
 
-    // AI 解析意图
-    const intent = await parseQueryWithAI(query, platforms, markdownData);
-
-    // 如果 AI 返回 invalid intent，使用本地规则作为最后回退
+    // 如果 AI 返回 invalid intent，使用本地规则
     const intentValid = intent && intent.mode && intent.mode !== "unknown";
-    let finalIntent = intentValid ? intent : parseQueryLocally(query, platforms);
+    let finalIntent = intentValid ? intent : parseQueryLocally(query, availablePlatforms, availableOwners);
 
     // 执行查询
-    const response = executeQuery(records, finalIntent);
+    const result = executeQuery(records, finalIntent);
+    const answer = formatResult(result, finalIntent);
 
-    return NextResponse.json(response);
+    return NextResponse.json({
+      success: true,
+      mode: finalIntent.mode,
+      result,
+      message: answer,
+      intent: finalIntent, // 返回解析的意图用于调试
+    });
   } catch (error) {
     console.error("Query error:", error);
     return NextResponse.json(

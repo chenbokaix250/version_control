@@ -1,9 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Message } from "./Message";
 import { DirectorySelector } from "./DirectorySelector";
 import { VersionRecord } from "@/lib/types";
+
+interface LoadedData {
+  markdown: string;
+  records: VersionRecord[];
+  files: string[];
+  summary: {
+    totalRecords: number;
+    platforms: string[];
+    versions: string[];
+    owners: string[];
+  };
+}
 
 interface MessageData {
   id: number;
@@ -21,10 +33,40 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
   const [messages, setMessages] = useState<MessageData[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [loadedData, setLoadedData] = useState<LoadedData | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
   const [chatKey, setChatKey] = useState(0);
 
+  // 加载目录数据
+  useEffect(() => {
+    if (!directory) return;
+
+    const loadData = async () => {
+      setLoadingData(true);
+      try {
+        const response = await fetch(`/api/load?directory=${encodeURIComponent(directory)}`);
+        const data = await response.json();
+
+        if (data.success) {
+          setLoadedData({
+            markdown: data.markdown,
+            records: data.records,
+            files: data.files,
+            summary: data.summary,
+          });
+        }
+      } catch (error) {
+        console.error("Load data error:", error);
+      } finally {
+        setLoadingData(false);
+      }
+    };
+
+    loadData();
+  }, [directory]);
+
   const handleSend = async () => {
-    if (!input.trim() || !directory) return;
+    if (!input.trim() || !loadedData) return;
 
     const userMessage = input;
     setInput("");
@@ -35,33 +77,29 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
       const response = await fetch("/api/query", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: userMessage, directory }),
+        body: JSON.stringify({
+          query: userMessage,
+          directory,
+          // 传递已加载的数据给 AI
+          markdown: loadedData.markdown,
+          platforms: loadedData.summary.platforms,
+          owners: loadedData.summary.owners,
+          versions: loadedData.summary.versions,
+        }),
       });
 
       const data = await response.json();
 
-      if (data.success) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now(),
-            role: "assistant",
-            content: data.message || "查询完成",
-            records: data.result || [],
-          },
-        ]);
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now(),
-            role: "assistant",
-            content: data.message || "查询失败，请重试",
-          },
-        ]);
-      }
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now(),
+          role: "assistant",
+          content: data.message || data.answer || "查询完成",
+          records: data.result || [],
+        },
+      ]);
     } catch (error) {
-      console.error("Query failed:", error);
       setMessages((prev) => [
         ...prev,
         { id: Date.now(), role: "assistant", content: "查询失败，请重试" },
@@ -74,6 +112,7 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
   const handleRefresh = () => {
     setChatKey((k) => k + 1);
     setMessages([]);
+    setLoadedData(null);
   };
 
   return (
@@ -95,6 +134,22 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
         onRefresh={handleRefresh}
       />
 
+      {/* 数据加载状态 */}
+      {directory && loadingData && (
+        <div style={{ padding: "1rem", background: "#f5f5f5", textAlign: "center", color: "#666" }}>
+          正在加载数据...
+        </div>
+      )}
+
+      {/* 数据加载完成后的摘要 */}
+      {loadedData && (
+        <div style={{ padding: "0.75rem 1rem", background: "#e8f5e9", borderBottom: "1px solid #c8e6c9", fontSize: "0.875rem" }}>
+          <strong>已加载 {loadedData.summary.totalRecords} 条记录</strong>
+          {" | "} 平台: {loadedData.summary.platforms.join(", ")}
+          {" | "} 负责人: {loadedData.summary.owners.join(", ")}
+        </div>
+      )}
+
       <div
         key={chatKey}
         style={{
@@ -106,10 +161,19 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
       >
         {messages.length === 0 && (
           <div style={{ textAlign: "center", color: "#666", marginTop: "2rem" }}>
-            输入自然语言查询，例如：
-            <br />- V1.00.00 合入了什么
-            <br />- 登录功能在哪些版本
-            <br />- X1 到 X2
+            {loadedData ? (
+              <>
+                数据已加载，可以开始查询！
+                <br />
+                例如：V1.00.00 合入了什么 | 张三做了什么 | X1 到 X3
+              </>
+            ) : (
+              <>
+                输入目录路径加载数据
+                <br />
+                例如：/Users/bokaichen/vibe_coding/version_control_demo/data
+              </>
+            )}
           </div>
         )}
         {messages.map((msg) => (
@@ -133,8 +197,8 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && handleSend()}
-          placeholder="输入查询..."
-          disabled={!directory || loading}
+          placeholder={loadedData ? "输入查询..." : "请先加载数据"}
+          disabled={!loadedData || loading}
           style={{
             flex: 1,
             padding: "0.75rem 1rem",
@@ -145,7 +209,7 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
         />
         <button
           onClick={handleSend}
-          disabled={!input.trim() || !directory || loading}
+          disabled={!input.trim() || !loadedData || loading}
           style={{
             padding: "0.75rem 1.5rem",
             background: "#0070f3",
@@ -154,7 +218,7 @@ export function ChatInterface({ directory, onDirectoryChange }: ChatInterfacePro
             borderRadius: "8px",
             cursor: "pointer",
             fontSize: "1rem",
-            opacity: !input.trim() || !directory || loading ? 0.5 : 1,
+            opacity: !input.trim() || !loadedData || loading ? 0.5 : 1,
           }}
         >
           发送
