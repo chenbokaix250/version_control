@@ -1,6 +1,6 @@
 import { QueryIntent, VersionRecord } from "./types";
 
-const MINIMAX_API_URL = `https://api.minimax.chat/v1/text/chatcompletion_pro?GroupId=${process.env.MINIMAX_GROUP_ID || "123456789"}`;
+const MINIMAX_API_URL = "https://api.minimax.chat/v1/text/chatcompletion_pro";
 
 // 将 CSV 记录转换为 Markdown 表格
 export function recordsToMarkdown(records: VersionRecord[]): string {
@@ -152,14 +152,30 @@ ${userQuery}
       },
       body: JSON.stringify({
         model: "MiniMax-Text-01",
-        messages: [{ role: "user", content: prompt }],
+        messages: [
+          {
+            role: "user",
+            content: prompt,
+            sender_name: "user",
+            sender_type: "USER"
+          }
+        ],
         temperature: 0.7,
+        bot_setting: [{
+          bot_name: "assistant",
+          content: "你是一个专业的版本管理助手，擅长分析和回答关于版本记录的问题。"
+        }],
+        reply_constraints: {
+          streamer: false,
+          sender_type: "BOT",
+          sender_name: "assistant"
+        }
       }),
     });
 
     if (!response.ok) {
-      console.error(`AI API error: ${response.status} ${response.statusText}`);
-      // AI 失败时使用本地规则回退
+      const errorText = await response.text();
+      console.error(`AI API error: ${response.status} ${errorText}`);
       return parseQueryLocally(userQuery, availablePlatforms, availableOwners);
     }
 
