@@ -33,16 +33,47 @@ function parseQueryLocally(userQuery: string, availablePlatforms: string[]): Que
     };
   }
 
-  // 特性查询 (搜索功能, 登录, 微信)
-  const featureKeywords = query.replace(/V?[\d.]+/g, '').replace(/X\d/gi, '').trim();
-  if (featureKeywords.length > 0 && !version) {
+  // 特性查询 - 提取关键词（保留完整匹配）
+  const featurePatterns = [
+    /登录功能/,
+    /搜索功能/,
+    /微信登录/,
+    /短信验证码/,
+    /购物车/,
+    /订单列表/,
+    /个人中心/,
+    /头像裁剪/,
+    /注册流程/,
+    /首页推荐/,
+    /推送通知/,
+    /视频展示/,
+    /搜索历史/,
+    /用户等级/,
+    /数据埋点/,
+    /监控告警/,
+    /站内信/,
+  ];
+
+  for (const pattern of featurePatterns) {
+    const match = query.match(pattern);
+    if (match) {
+      return {
+        mode: "feature_to_versions",
+        keyword: match[0],
+      };
+    }
+  }
+
+  // 提取常见特性词（单个词）
+  const commonFeatures = query.match(/登录|搜索|微信|短信|购物|订单|个人|头像|注册|推荐|推送|视频|历史|等级|埋点|监控|信|构建|灰度|微前端|SSR|骨架|手势|表格|虚拟|懒加载|React|TypeScript/g);
+  if (commonFeatures && !version) {
     return {
       mode: "feature_to_versions",
-      keyword: featureKeywords,
+      keyword: commonFeatures[0],
     };
   }
 
-  // 版本查特性
+  // 如果有版本号，返回版本查询
   if (version) {
     return {
       mode: "version_to_features",
