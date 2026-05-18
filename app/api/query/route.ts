@@ -33,11 +33,9 @@ export async function POST(request: NextRequest) {
     // AI 解析意图
     const intent = await parseQueryWithAI(query, platforms, markdownData);
 
-    // 如果 AI 返回 unknown，使用本地规则作为最后回退
-    let finalIntent = intent;
-    if (intent.mode === "unknown") {
-      finalIntent = parseQueryLocally(query, platforms);
-    }
+    // 如果 AI 返回 invalid intent，使用本地规则作为最后回退
+    const intentValid = intent && intent.mode && intent.mode !== "unknown";
+    let finalIntent = intentValid ? intent : parseQueryLocally(query, platforms);
 
     // 执行查询
     const response = executeQuery(records, finalIntent);
