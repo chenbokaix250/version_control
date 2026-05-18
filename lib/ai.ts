@@ -30,146 +30,118 @@ export function recordsToMarkdown(records: VersionRecord[]): string {
   return markdown;
 }
 
-// 本地规则解析器
+// 本地规则解析器 - 作为 AI 不可用时的回退
 export function parseQueryLocally(
   userQuery: string,
   availablePlatforms: string[],
   availableOwners: string[]
-): QueryIntent {
+): { mode: string; intent: QueryIntent; answer: string } {
   const query = userQuery.trim();
 
-  // 版本号正则 (V1.00.00 或 1.00.00)
+  // 版本号正则
   const versionMatch = query.match(/V?(\d+\.\d+\.\d+)/i);
   const version = versionMatch ? `V${versionMatch[1]}` : null;
 
-  // 检查平台名 (X1, X2, X3 等)
+  // 平台名
   const platformMatch = query.match(/X\d/i);
   const mentionedPlatform = platformMatch ? platformMatch[0].toUpperCase() : null;
 
-  // 检查负责人
-  const ownerMatch = availableOwners.find(owner =>
-    query.includes(owner) || query.includes(owner.replace(/^".*"$/, ''))
-  );
+  // 负责人
+  const ownerMatch = availableOwners.find(owner => query.includes(owner));
 
-  // 检查跨平台查询 (X1 到 X2, X1 -> X2, 对比 X1 X2)
+  // 跨平台查询
   const crossPlatformMatch = query.match(/X(\d)\s*(?:到|->|→|对比)\s*X(\d)/i);
   if (crossPlatformMatch) {
-    return {
-      mode: "cross_platform",
+    const intent = {
+      mode: "cross_platform" as const,
       targetPlatforms: [`X${crossPlatformMatch[1]}`, `X${crossPlatformMatch[2]}`],
     };
+    return { mode: "local", intent, answer: `跨平台对比：X${crossPlatformMatch[1]} 和 X${crossPlatformMatch[2]}` };
   }
 
-  // 多个平台提及 (X1 X2 X3)
+  // 多个平台
   const allPlatforms = query.match(/X\d/gi) || [];
   const uniquePlatforms = Array.from(new Set(allPlatforms.map(p => p.toUpperCase())));
   if (uniquePlatforms.length >= 2) {
-    return {
-      mode: "cross_platform",
-      targetPlatforms: uniquePlatforms,
-    };
+    const intent = { mode: "cross_platform" as const, targetPlatforms: uniquePlatforms };
+    return { mode: "local", intent, answer: `跨平台查询：${uniquePlatforms.join(" 和 ")}` };
   }
 
   // 负责人查询
   if (ownerMatch) {
-    return {
-      mode: "owner_to_features",
+    const intent = {
+      mode: "owner_to_features" as const,
       owner: ownerMatch,
       platform: mentionedPlatform || undefined,
     };
+    return { mode: "local", intent, answer: `${ownerMatch} 的合入记录` };
   }
 
-  // 特性查询 - 提取关键词（保留完整匹配）
+  // 特性查询
   const featurePatterns = [
-    /登录功能/,
-    /搜索功能/,
-    /微信登录/,
-    /短信验证码/,
-    /购物车/,
-    /订单列表/,
-    /个人中心/,
-    /头像裁剪/,
-    /注册流程/,
-    /首页推荐/,
-    /推送通知/,
-    /视频展示/,
-    /搜索历史/,
-    /用户等级/,
-    /数据埋点/,
-    /监控告警/,
-    /站内信/,
+    /登录功能/, /搜索功能/, /微信登录/, /短信验证码/, /购物车/,
+    /订单列表/, /个人中心/, /头像裁剪/, /注册流程/, /首页推荐/,
+    /推送通知/, /视频展示/, /搜索历史/, /用户等级/, /数据埋点/,
+    /监控告警/, /站内信/,
   ];
 
   for (const pattern of featurePatterns) {
     const match = query.match(pattern);
     if (match) {
-      return {
-        mode: "feature_to_versions",
-        keyword: match[0],
-      };
+      const intent = { mode: "feature_to_versions" as const, keyword: match[0] };
+      return { mode: "local", intent, answer: `包含 "${match[0]}" 的记录` };
     }
   }
 
-  // 提取常见特性词（单个词）
+  // 单个特性词
   const commonFeatures = query.match(/登录|搜索|微信|短信|购物|订单|个人|头像|注册|推荐|推送|视频|历史|等级|埋点|监控|信|构建|灰度|微前端|SSR|骨架|手势|表格|虚拟|懒加载|React|TypeScript/g);
   if (commonFeatures && !version) {
-    return {
-      mode: "feature_to_versions",
-      keyword: commonFeatures[0],
-    };
+    const intent = { mode: "feature_to_versions" as const, keyword: commonFeatures[0] };
+    return { mode: "local", intent, answer: `包含 "${commonFeatures[0]}" 的记录` };
   }
 
-  // 如果有版本号，返回版本查询
+  // 版本查询
   if (version) {
-    return {
-      mode: "version_to_features",
+    const intent = {
+      mode: "version_to_features" as const,
       version,
       platform: mentionedPlatform || undefined,
     };
+    return { mode: "local", intent, answer: `${mentionedPlatform || "所有平台"} ${version} 的合入记录` };
   }
 
-  return { mode: "unknown" };
+  return { mode: "unknown", intent: { mode: "unknown" }, answer: "无法理解您的问题" };
 }
 
-// AI 增强解析 - 传入完整上下文供 AI 参考
-export async function parseQueryWithAI(
+// 直接让 AI 理解 Markdown 数据并生成回答
+export async function generateAIAnswer(
   userQuery: string,
+  markdownData: string,
   availablePlatforms: string[],
   availableOwners: string[],
-  availableVersions: string[],
-  markdownData: string
-): Promise<QueryIntent> {
-  const prompt = `你是一个版本管理查询助手。基于以下数据回答用户的查询。
+  availableVersions: string[]
+): Promise<{ answer: string; mode: string }> {
+  const prompt = `你是一个专业的版本管理助手，擅长分析和回答关于版本记录的问题。
 
-## 可用信息
-平台：${availablePlatforms.join(", ")}
-负责人：${availableOwners.join(", ")}
-版本：${availableVersions.slice(0, 10).join(", ")}${availableVersions.length > 10 ? "..." : ""}
-
-## 数据格式
+## 已知数据（Markdown 表格格式）
 ${markdownData}
 
-## 用户查询
+## 可用筛选条件
+平台：${availablePlatforms.join(", ")}
+负责人：${availableOwners.join(", ")}
+版本：${availableVersions.join(", ")}
+
+## 用户问题
 ${userQuery}
 
-## 任务
-分析用户查询，判断意图并提取参数：
-1. 版本查特性：问某个版本合入了什么特性（如"V1.00.00合入了什么"）
-2. 特性查版本：问某个特性在哪些版本出现（如"登录功能在哪些版本"）
-3. 负责人查特性：问某个负责人做了什么（如"张三做了什么"、"李四合入了什么"）
-4. 跨平台查询：对比多个平台（如"X1到X2"、"对比X1和X3"）
+## 回答要求
+1. 仔细阅读 Markdown 表格中的数据，理解用户的问题
+2. 从数据中筛选出符合条件的信息
+3. 用自然语言给出清晰、准确的回答
+4. 可以对数据进行归纳总结，指出关键信息
+5. 如果数据不足以回答，说明情况
 
-返回 JSON 格式：
-{
-  "mode": "version_to_features" | "feature_to_versions" | "owner_to_features" | "cross_platform" | "unknown",
-  "platform": "X1",  // 可选
-  "version": "V1.00.00",  // 可选
-  "keyword": "登录",  // 特性关键词，可选
-  "owner": "张三",  // 负责人，可选
-  "targetPlatforms": ["X1", "X2"]  // 跨平台查询时必填
-}
-
-只返回 JSON，不要其他内容。`;
+请直接回答（不需要返回 JSON 或任何格式，只用自然语言）：`;
 
   try {
     const response = await fetch(MINIMAX_API_URL, {
@@ -181,28 +153,26 @@ ${userQuery}
       body: JSON.stringify({
         model: "MiniMax-Text-01",
         messages: [{ role: "user", content: prompt }],
-        temperature: 0.3,
+        temperature: 0.7,
       }),
     });
 
     if (!response.ok) {
       console.error(`AI API error: ${response.status} ${response.statusText}`);
-      return { mode: "unknown" };
+      // AI 失败时使用本地规则回退
+      return parseQueryLocally(userQuery, availablePlatforms, availableOwners);
     }
 
     const data = await response.json();
-    const content = data.choices?.[0]?.message?.content || "{}";
+    const content = data.choices?.[0]?.message?.content;
 
-    let intent: QueryIntent;
-    try {
-      intent = JSON.parse(content) as QueryIntent;
-    } catch {
-      console.error("Failed to parse AI response as JSON:", content);
-      return { mode: "unknown" };
+    if (!content) {
+      return parseQueryLocally(userQuery, availablePlatforms, availableOwners);
     }
-    return intent;
+
+    return { answer: content, mode: "ai_generated" };
   } catch (error) {
     console.error("AI parse error:", error);
-    return { mode: "unknown" };
+    return parseQueryLocally(userQuery, availablePlatforms, availableOwners);
   }
 }

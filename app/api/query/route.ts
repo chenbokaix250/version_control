@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadAllCSVs } from "@/lib/csv";
-import { recordsToMarkdown, parseQueryWithAI, parseQueryLocally } from "@/lib/ai";
-import { executeQuery, formatResult } from "@/lib/answer";
+import { recordsToMarkdown, generateAIAnswer } from "@/lib/ai";
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,29 +34,20 @@ export async function POST(request: NextRequest) {
     const availableOwners = owners || Array.from(new Set(records.map((r) => r.owner)));
     const availableVersions = versions || Array.from(new Set(records.map((r) => r.version)));
 
-    // AI 解析意图（传入完整上下文）
-    const intent = await parseQueryWithAI(
+    // 让 AI 直接理解 Markdown 数据并生成回答
+    const { answer, mode } = await generateAIAnswer(
       query,
+      dataMarkdown,
       availablePlatforms,
       availableOwners,
-      availableVersions,
-      dataMarkdown
+      availableVersions
     );
-
-    // 如果 AI 返回 invalid intent，使用本地规则
-    const intentValid = intent && intent.mode && intent.mode !== "unknown";
-    let finalIntent = intentValid ? intent : parseQueryLocally(query, availablePlatforms, availableOwners);
-
-    // 执行查询
-    const result = executeQuery(records, finalIntent);
-    const answer = formatResult(result, finalIntent);
 
     return NextResponse.json({
       success: true,
-      mode: finalIntent.mode,
-      result,
+      mode,
+      result: records, // 返回原始数据让前端渲染表格
       message: answer,
-      intent: finalIntent, // 返回解析的意图用于调试
     });
   } catch (error) {
     console.error("Query error:", error);
